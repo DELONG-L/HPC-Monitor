@@ -1,0 +1,79 @@
+{
+  "hpcHost": "100.86.15.88",
+  "knownHostsSHA256": "6aa34239e74657ae2f75ba00478db99851a9c2bda42b913bcb043fde312139c9",
+  "loginHosts": [
+    "hpc-login01.hpc.uts.edu.au",
+    "hpc-login02.hpc.uts.edu.au"
+  ],
+  "relays": {
+    "cetus-pi3": "100.99.116.118",
+    "cetus-tcp": "100.113.119.23"
+  },
+  "paths": [
+    {
+      "name": "direct",
+      "aliases": [
+        "cetus-direct",
+        "cetus-backup-direct"
+      ],
+      "jump": null,
+      "ports": [
+        22,
+        22
+      ],
+      "automatic": true
+    },
+    {
+      "name": "linux",
+      "aliases": [
+        "cetus",
+        "cetus-backup"
+      ],
+      "jump": "hpc",
+      "ports": [
+        22,
+        22
+      ],
+      "automatic": true
+    },
+    {
+      "name": "pi",
+      "aliases": [
+        "cetus-pi3",
+        "cetus-pi3-backup"
+      ],
+      "jump": null,
+      "ports": [
+        2221,
+        2222
+      ],
+      "automatic": true
+    },
+    {
+      "name": "windows",
+      "aliases": [
+        "cetus-tcp",
+        "cetus-tcp-backup"
+      ],
+      "jump": null,
+      "ports": [
+        2221,
+        2222
+      ],
+      "automatic": true
+    },
+    {
+      "name": "windows-ssh",
+      "aliases": [
+        "cetus-win",
+        "cetus-win-backup"
+      ],
+      "jump": "uts-win",
+      "ports": [
+        22,
+        22
+      ],
+      "automatic": false
+    }
+  ]
+}
