@@ -52,22 +52,22 @@ struct Feed {
     var polling = false
     var needsSetup:Bool { ["setup","account","config","trust"].contains(error ?? "") }
     var blocked:Bool { needsSetup || ["access","ssh"].contains(error ?? "") }
-    var reason:String? {
+    func reason(_ lang: AppLanguage) -> String? {
         guard let e = error else { return nil }
         switch e {
-        case "access": return "身份或主机校验失败，已暂停重试"
-        case "setup": return "HPC Access 未配置"
-        case "account": return "未配置此集群的账号"
-        case "trust": return "主机信任记录不匹配，请联系管理员"
-        case "config": return "HPC Access 配置不完整或不匹配"
-        case "ssh": return "SSH 连接异常，已暂停重试"
-        case "network": return "网络不可达"
-        case "offline": return "节点或队列暂停服务"
-        case "timeout": return "查询超时"
-        case "inventory": return "节点或 GPU 配置已变动"
-        case "scheduler": return "调度器未返回完整结果"
-        case "local": return "本机采集程序启动失败"
-        default: return "分配数据不完整"
+        case "access": return lang("身份或主机校验失败，已暂停重试", "Authentication or host check failed. Retries paused.")
+        case "setup": return lang("HPC Access 未配置", "HPC Access is not configured")
+        case "account": return lang("未配置此集群的账号", "No account configured for this cluster")
+        case "trust": return lang("主机信任记录不匹配，请联系管理员", "Host key mismatch. Contact your administrator.")
+        case "config": return lang("HPC Access 配置不完整或不匹配", "Incomplete or mismatched HPC Access profile")
+        case "ssh": return lang("SSH 连接异常，已暂停重试", "SSH connection failed. Retries paused.")
+        case "network": return lang("网络不可达", "Network unreachable")
+        case "offline": return lang("节点或队列暂停服务", "Node or queue unavailable")
+        case "timeout": return lang("查询超时", "Query timed out")
+        case "inventory": return lang("节点或 GPU 配置已变动", "Node or GPU configuration changed")
+        case "scheduler": return lang("调度器未返回完整结果", "Incomplete scheduler response")
+        case "local": return lang("本机采集程序启动失败", "Could not start the local collector")
+        default: return lang("分配数据不完整", "Incomplete allocation data")
         }
     }
     mutating func receive(_ response: PollResult) {
@@ -96,14 +96,14 @@ struct Feed {
             return GPUNode(id:name,free:-1,mine:0)
         }
     }
-    var description: String {
+    func description(_ lang: AppLanguage) -> String {
         var parts = [id.title]
-        if polling { parts.append("查询中") }
-        else if let reason { parts.append(reason) }
+        if polling { parts.append(lang("查询中", "Checking")) }
+        else if let reason = reason(lang) { parts.append(reason) }
         if let last {
             let t = DateFormatter()
             t.dateFormat = "HH:mm:ss"
-            parts.append((error == nil ? "" : "上次成功 ") + t.string(from:last.date))
+            parts.append((error == nil ? "" : lang("上次成功 ", "Last successful check ")) + t.string(from:last.date))
             parts.append(last.route)
         }
         return parts.joined(separator:" · ")
@@ -121,11 +121,13 @@ struct Snapshot {
     let cetusPending: Int
     let refreshing: Bool
     let setupNotice: String?
+    let language: AppLanguage
     func age(of node: GPUNode) -> Int {
         let age = node.isHPC ? hpcAge : cetusAge
         return node.unavailable && (0...5).contains(age) ? -3 : age
     }
-    init(_ a:Feed,_ b:Feed, now:Date = Date()) {
+    init(_ a:Feed,_ b:Feed, now:Date = Date(), language lang:AppLanguage = .chinese) {
+        language = lang
         hpc = a.nodes(now)[0]
         cetus = b.nodes(now)
         hpcAge = a.age(now)
@@ -137,13 +139,13 @@ struct Snapshot {
         refreshing = a.polling || b.polling
         if a.needsSetup || b.needsSetup {
             if a.error == "setup" || b.error == "setup" {
-                setupNotice = "HPC Access 未配置"
+                setupNotice = lang("HPC Access 未配置", "HPC Access is not configured")
             } else if a.error == "trust" || b.error == "trust" {
-                setupNotice = "请核对主机信任记录"
+                setupNotice = lang("请核对主机信任记录", "Check the trusted host keys")
             } else if a.error == "account" || b.error == "account" {
-                setupNotice = (a.error == "account" ? "HPC" : "CETUS") + " 账号未配置"
+                setupNotice = (a.error == "account" ? "HPC" : "CETUS") + lang(" 账号未配置", " account is not configured")
             } else {
-                setupNotice = "请检查 HPC Access 配置"
+                setupNotice = lang("请检查 HPC Access 配置", "Check your HPC Access profile")
             }
         } else { setupNotice = nil }
     }
@@ -172,19 +174,42 @@ enum Poller {
 }
 
 @MainActor final class LiveState: ObservableObject {
+    private let defaults: UserDefaults
+    @Published private(set) var language: AppLanguage
+    private(set) var choice: LanguageChoice
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let saved = defaults.string(forKey: "InterfaceLanguage") ?? ""
+        let choice = LanguageChoice(rawValue: saved) ?? .system
+        self.choice = choice
+        self.language = choice.resolve(Locale.preferredLanguages)
+    }
+
+    func selectLanguage(_ value: LanguageChoice) {
+        choice = value
+        defaults.set(value.rawValue, forKey: "InterfaceLanguage")
+        updateLanguage()
+    }
+
+    func updateLanguage(_ preferred: [String] = Locale.preferredLanguages) {
+        let next = choice.resolve(preferred)
+        if language != next { language = next }
+    }
+
     @Published var look: Look = .system
     @Published var hpc = Feed(id:.hpc)
     @Published var cetus = Feed(id:.cetus)
     @Published var now = Date()
-    var snapshot:Snapshot { Snapshot(hpc,cetus,now:now) }
+    var snapshot:Snapshot { Snapshot(hpc,cetus,now:now,language:language) }
     var period:TimeInterval = 120
     var next = Date.distantPast
     var timer:Timer?
     var sleeping = false
     private var generation = 0
     var loginNode: Int {
-        get { UserDefaults.standard.integer(forKey:"CETUSLoginNode") }
-        set { UserDefaults.standard.set(newValue,forKey:"CETUSLoginNode") }
+        get { defaults.integer(forKey:"CETUSLoginNode") }
+        set { defaults.set(newValue,forKey:"CETUSLoginNode") }
     }
     func start() {
         refresh()
@@ -202,6 +227,7 @@ enum Poller {
     }
     func suspend() { sleeping = true; generation += 1 }
     func wake() {
+        updateLanguage()
         sleeping = false
         now = Date()
         if period>0 { refresh(reselect:true) }

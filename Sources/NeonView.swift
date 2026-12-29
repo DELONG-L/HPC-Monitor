@@ -8,6 +8,7 @@ struct NeonView: View {
     }
 
     let snapshot: Snapshot
+    private var lang: AppLanguage { snapshot.language }
     let onMenu: () -> Void
     let onNode: (GPUNode) -> Void
 
@@ -27,7 +28,7 @@ struct NeonView: View {
     private let labelColWidth: CGFloat = 48
     private let colGap: CGFloat = 12
     private let freeColWidth: CGFloat = 34
-    private let pendingColWidth: CGFloat = 30
+    private var pendingColWidth: CGFloat { lang == .english ? 33 : 30 }
     private let metricGap: CGFloat = 10
     private let compactMetricsWidth: CGFloat = 48
     private let rowHeight: CGFloat = 25
@@ -111,6 +112,8 @@ struct NeonView: View {
             .padding(.top, 13)
             .padding(.bottom, 11)
         }
+        .environment(\.locale, Locale(identifier: lang.rawValue))
+        .environment(\.layoutDirection, .leftToRight)
         .frame(width: Self.canvas.width, height: Self.canvas.height)
         .overlay(surfaceBorder)
         .clipShape(Self.outline, style: FillStyle(antialiased: true))
@@ -141,24 +144,24 @@ struct NeonView: View {
 
     private var headerRow: some View {
         HStack(spacing: colGap) {
-            Text("集群")
+            Text(lang("集群", "Cluster"))
                 .frame(width: labelColWidth, alignment: .leading)
 
-            Text("节点")
+            Text(lang("节点", "Nodes"))
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             if showPendingCol {
                 HStack(spacing: metricGap) {
-                    Text("空闲")
+                    Text(lang("空闲", "Free"))
                         .frame(width: freeColWidth, alignment: .trailing)
-                    Text("排队")
+                    Text(lang("排队", "Queue"))
                         .frame(width: pendingColWidth, alignment: .trailing)
-                        .help("全体用户的等待作业数，包括等待前置任务完成的作业。")
+                        .help(lang("全体用户的等待作业数，包括等待前置任务完成的作业。", "Waiting jobs for all users, including jobs with dependencies."))
                 }
                 .frame(width: metricsWidth, alignment: .trailing)
                 .transition(.opacity)
             } else {
-                Text("空闲")
+                Text(lang("空闲", "Free"))
                     .frame(width: metricsWidth, alignment: .trailing)
                     .transition(.opacity)
             }
@@ -177,7 +180,7 @@ struct NeonView: View {
         stale: Bool
     ) -> some View {
         let tip = clusterTooltip(
-            title: title,
+            lang: lang, title: title,
             nodes: nodes,
             free: free,
             total: total,
@@ -196,7 +199,7 @@ struct NeonView: View {
             HStack(spacing: groupSpacing) {
                 ForEach(nodes) { node in
                     NodeGroup(
-                        cluster: title,
+                        lang: lang, cluster: title,
                         node: node,
                         isStale: stale || node.unavailable,
                         age: snapshot.age(of: node),
@@ -219,11 +222,11 @@ struct NeonView: View {
     private func metricsCell(free: Int, total: Int, pending: Int, age: Int, stale: Bool) -> some View {
         if stale {
             VStack(alignment: .trailing, spacing: 1) {
-                Text(age < 0 ? offlineText(age) : "已过期")
+                Text(lang.status(age))
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(palette.stale)
                 if age >= 0 {
-                    Text(age > 99 ? "超过 1 小时" : "\(age) 分钟前")
+                    Text(age > 99 ? lang("超过 1 小时", ">1 hr ago") : lang("\(age) 分钟前", "\(age) min ago"))
                         .font(.system(size: 9, weight: .medium, design: .monospaced))
                         .monospacedDigit()
                         .foregroundStyle(palette.stale.opacity(0.85))
@@ -280,16 +283,16 @@ struct NeonView: View {
                     .foregroundStyle(palette.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                Text("我的任务")
+                Text(lang("我的任务", "My jobs"))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(palette.textSecondary)
                     .frame(width: labelColWidth, alignment: .leading)
 
                 personalJobsView
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .help(anyStale ? "部分数据不可用，暂不显示个人任务总数" : "个人当前运行与排队作业数")
+                    .help(anyStale ? lang("部分数据不可用，暂不显示个人任务总数", "Job totals are hidden until both clusters have fresh data.") : lang("个人当前运行与排队作业数", "Your running and queued jobs"))
             }
-            OptionsButton(palette: palette, action: onMenu, busy: snapshot.refreshing)
+            OptionsButton(lang: lang, palette: palette, action: onMenu, busy: snapshot.refreshing)
         }
     }
 
@@ -301,14 +304,14 @@ struct NeonView: View {
                 .foregroundStyle(palette.textTertiary)
                 .transition(.opacity)
         } else if snapshot.running <= 0 && snapshot.queued <= 0 {
-            Text("暂无")
+            Text(lang("暂无", "None"))
                 .font(.system(size: 11, weight: .regular))
                 .foregroundStyle(palette.textTertiary)
                 .transition(.opacity)
         } else {
             HStack(spacing: 5) {
                 if snapshot.running > 0 {
-                    Text("运行中 \(snapshot.running)")
+                    Text(lang("运行中 \(snapshot.running)", "Running \(snapshot.running)"))
                         .font(.system(size: 11, weight: .semibold))
                         .monospacedDigit()
                         .contentTransition(.numericText())
@@ -322,7 +325,7 @@ struct NeonView: View {
                         .transition(.opacity)
                 }
                 if snapshot.queued > 0 {
-                    Text("排队中 \(snapshot.queued)")
+                    Text(lang("排队中 \(snapshot.queued)", "Queued \(snapshot.queued)"))
                         .font(.system(size: 11, weight: .medium))
                         .monospacedDigit()
                         .contentTransition(.numericText())
@@ -380,20 +383,8 @@ func slotStates(for node: GPUNode, isStale: Bool) -> [SlotState] {
     }
 }
 
-private func offlineText(_ age: Int) -> String {
-    switch age {
-    case -1: return "查询中"
-    case -2: return "未连接"
-    case -3: return "不可用"
-    default: return "已过期"
-    }
-}
-
-private func agePhrase(_ minutes: Int) -> String {
-    minutes <= 0 ? "刚刚更新" : "\(minutes) 分钟前更新"
-}
-
 private func clusterTooltip(
+    lang: AppLanguage,
     title: String,
     nodes: [GPUNode],
     free: Int,
@@ -403,27 +394,27 @@ private func clusterTooltip(
     stale: Bool
 ) -> String {
     if stale {
-        if age < 0 {return "\(title) · \(offlineText(age))"}
-        return "\(title) · 数据已过期（\(age) 分钟前）"
+        if age < 0 {return "\(title) · \(lang.status(age))"}
+        return lang("\(title) · 数据已过期（\(age) 分钟前）", "\(title) · Stale data (\(age) min ago)")
     }
     let dual = nodes.filter { clampedFree($0) == 2 }.count
     let unavailable = nodes.filter { $0.unavailable }.count
-    let unavailablePart = unavailable == 0 ? "" : "，\(unavailable) 个节点不可用"
-    let dualPart = nodes.count > 1 ? "，\(dual) 个节点双卡空闲" : ""
-    let pendingPart = pending > 0 ? "，全体用户排队 \(pending) 个作业" : ""
-    return "\(title) · 空闲 \(free)/\(total)\(unavailablePart)\(dualPart)\(pendingPart) · \(agePhrase(age))"
+    let unavailablePart = unavailable == 0 ? "" : lang("，\(unavailable) 个节点不可用", " · Nodes unavailable: \(unavailable)")
+    let dualPart = nodes.count > 1 ? lang("，\(dual) 个节点双卡空闲", " · Free pairs: \(dual)") : ""
+    let pendingPart = pending > 0 ? lang("，全体用户排队 \(pending) 个作业", " · Queued (all users): \(pending)") : ""
+    return lang("\(title) · 空闲 \(free)/\(total)", "\(title) · \(free)/\(total) free") + "\(unavailablePart)\(dualPart)\(pendingPart) · \(lang.age(age))"
 }
 
-private func nodeTooltip(cluster: String, node: GPUNode, isStale: Bool, age: Int) -> String {
+private func nodeTooltip(lang: AppLanguage, cluster: String, node: GPUNode, isStale: Bool, age: Int) -> String {
     if isStale {
-        if age < 0 {return "\(cluster) \(node.id) · \(offlineText(age))"}
-        return "\(cluster) \(node.id) · 数据已过期（\(age) 分钟前）"
+        if age < 0 {return "\(cluster) \(node.id) · \(lang.status(age))"}
+        return lang("\(cluster) \(node.id) · 数据已过期（\(age) 分钟前）", "\(cluster) \(node.id) · Stale data (\(age) min ago)")
     }
     let free = clampedFree(node)
     let mine = clampedMine(node)
     let other = max(0, 2 - free - mine)
-    let device = free == 1 ? (node.singleGPUIndex.map { " · GPU \($0) 已分配" } ?? " · 卡号未知") : ""
-    return "\(cluster) \(node.id) · 未分配 \(free)/2（自用 \(mine)，他人 \(other)）\(device) · \(agePhrase(age))"
+    let device = free == 1 ? (node.singleGPUIndex.map { lang(" · GPU \($0) 已分配", " · GPU \($0) allocated") } ?? lang(" · 卡号未知", " · GPU index unknown")) : ""
+    return lang("\(cluster) \(node.id) · 未分配 \(free)/2（自用 \(mine)，他人 \(other)）", "\(cluster) \(node.id) · \(free)/2 free (mine: \(mine), others: \(other))") + "\(device) · \(lang.age(age))"
 }
 
 struct Palette {
@@ -572,6 +563,7 @@ private struct TactileButtonStyle: ButtonStyle {
 }
 
 private struct NodeGroup: View {
+    let lang: AppLanguage
     let cluster: String
     let node: GPUNode
     let isStale: Bool
@@ -589,7 +581,7 @@ private struct NodeGroup: View {
     private var isDualReady: Bool { !isStale && free == 2 }
     private var isSelfActive: Bool { !isStale && !isDualReady && mine > 0 }
     private var slots: [SlotState] { slotStates(for: node, isStale: isStale) }
-    private var tip: String { nodeTooltip(cluster: cluster, node: node, isStale: isStale, age: age) }
+    private var tip: String { nodeTooltip(lang: lang, cluster: cluster, node: node, isStale: isStale, age: age) }
 
     var body: some View {
         Button(action: action) {
@@ -701,6 +693,7 @@ private struct GPUSlotBar: View {
 }
 
 private struct OptionsButton: View {
+    let lang: AppLanguage
     let palette: Palette
     let action: () -> Void
     let busy: Bool
@@ -711,7 +704,7 @@ private struct OptionsButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 3) {
-                Text(busy ? "更新中" : "菜单")
+                Text(busy ? lang("更新中", "Updating") : lang("菜单", "Menu"))
                     .font(.system(size: 10.5, weight: .medium))
                 Image(systemName: "chevron.down")
                     .font(.system(size: 7.5, weight: .semibold))
@@ -742,6 +735,6 @@ private struct OptionsButton: View {
         )
         .onHover { hover.active = $0 }
         .animation(.easeOut(duration: 0.16), value: hover.active)
-        .accessibilityLabel("刷新、连接状态与外观")
+        .accessibilityLabel(lang("刷新、连接状态与外观", "Menu, connection status, language and appearance"))
     }
 }

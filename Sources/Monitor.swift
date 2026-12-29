@@ -3,7 +3,14 @@ import ServiceManagement
 import SwiftUI
 
 enum Look: String, CaseIterable {
-    case system = "跟随系统", dark = "深色", light = "浅色"
+    case system, dark, light
+    func title(_ lang:AppLanguage) -> String {
+        switch self {
+        case .system: return lang("跟随系统", "Follow System")
+        case .dark: return lang("深色", "Dark")
+        case .light: return lang("浅色", "Light")
+        }
+    }
     var appearance: NSAppearance? {
         switch self {
         case .system: return nil
@@ -50,7 +57,12 @@ final class HostingFace: NSHostingView<Face> {
 }
 
 @MainActor final class MonitorApp: NSObject, NSApplicationDelegate {
-    let state = LiveState()
+    let state: LiveState
+    var lang: AppLanguage { state.language }
+    init(defaults: UserDefaults = .standard) {
+        state = LiveState(defaults: defaults)
+        super.init()
+    }
     var panel: MonitorPanel!
     var status: NSStatusItem!
     static let desktopLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
@@ -120,7 +132,14 @@ final class HostingFace: NSHostingView<Face> {
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self,selector:#selector(sleepNow),name:NSWorkspace.willSleepNotification,object:nil)
         center.addObserver(self,selector:#selector(wakeNow),name:NSWorkspace.didWakeNotification,object:nil)
+        NotificationCenter.default.addObserver(self,selector:#selector(systemLanguageChanged),
+            name:NSLocale.currentLocaleDidChangeNotification,object:nil)
         state.start()
+    }
+    @objc func systemLanguageChanged() { state.updateLanguage() }
+    @objc func chooseLanguage(_ item:NSMenuItem) {
+        guard let choice = item.representedObject as? LanguageChoice else {return}
+        state.selectLanguage(choice)
     }
     @objc func sleepNow() { state.suspend() }
     @objc func wakeNow() { state.wake() }
@@ -181,17 +200,16 @@ final class HostingFace: NSHostingView<Face> {
         if login.status == .requiresApproval { loginSettings(); return }
         if let error = loginFailure {
             let alert = NSAlert()
-            alert.messageText = "无法更改登录启动设置"
+            alert.messageText = lang("无法更改登录启动设置", "Could not change launch at login")
             alert.informativeText = error
-            alert.addButton(withTitle:"查看登录项")
-            alert.addButton(withTitle:"关闭")
+            alert.addButton(withTitle:lang("查看登录项", "View Login Items"))
+            alert.addButton(withTitle:lang("关闭", "Close"))
             if alert.runModal() == .alertFirstButtonReturn { loginSettings() }
         }
     }
     @objc func loginSettings() { SMAppService.openSystemSettingsLoginItems() }
     @objc func choose(_ item:NSMenuItem) {
-        guard let name = item.representedObject as? String else {return}
-        guard let mode = Look(rawValue:name) else {return}
+        guard let mode = item.representedObject as? Look else {return}
         state.look = mode
         panel.appearance = state.look.appearance
         showPanel()
@@ -222,62 +240,70 @@ final class HostingFace: NSHostingView<Face> {
         item.state = checked ? .on : .off
     }
     func options(fromStatus:Bool=false) -> NSMenu {
+        state.updateLanguage()
         let menu = NSMenu(title:"HPC Monitor")
         if fromStatus && !panel.isVisible {
-            add("显示桌面面板",to:menu,#selector(showPanel))
+            add(lang("显示桌面面板", "Show Desktop Panel"),to:menu,#selector(showPanel))
             menu.addItem(.separator())
         }
         let needsSetup = state.hpc.needsSetup || state.cetus.needsSetup
-        if state.hpc.error == state.cetus.error, state.hpc.needsSetup, let reason = state.hpc.reason {
+        if state.hpc.error == state.cetus.error, state.hpc.needsSetup, let reason = state.hpc.reason(lang) {
             menu.addItem(.sectionHeader(title:reason))
         } else {
             for feed in [state.hpc,state.cetus] {
-                menu.addItem(.sectionHeader(title:feed.description))
+                menu.addItem(.sectionHeader(title:feed.description(lang)))
             }
         }
         if needsSetup {
-            add("查看配置指南…",to:menu,#selector(accessGuide))
+            add(lang("查看配置指南…", "Open Setup Guide…"),to:menu,#selector(accessGuide))
         }
         if !state.hpc.polling || !state.cetus.polling {
-            add(needsSetup ? "重新检测" : "立即刷新",to:menu,#selector(readNow),key:"r")
+            add(needsSetup ? lang("重新检测", "Check Again") : lang("立即刷新", "Refresh Now"),to:menu,#selector(readNow),key:"r")
         }
         let schedule = NSMenu()
         for seconds in [60,120,300,0] {
-            let label = seconds == 0 ? "暂停自动刷新" : "每 \(seconds/60) 分钟"
+            let label = seconds == 0 ? lang("暂停自动刷新", "Pause Auto-Refresh") : lang.interval(seconds)
             add(label,to:schedule,#selector(interval(_:)),checked:state.period == Double(seconds))
             schedule.items.last!.tag = seconds
         }
-        let cadence = state.period == 0 ? "已暂停" : "每 \(Int(state.period)/60) 分钟"
-        let timing = menu.addItem(withTitle:"自动刷新 · \(cadence)",action:nil,keyEquivalent:"")
+        let cadence = state.period == 0 ? lang("已暂停", "Paused") : lang.interval(Int(state.period))
+        let timing = menu.addItem(withTitle:lang("自动刷新 · \(cadence)", "Auto-Refresh · \(cadence)"),action:nil,keyEquivalent:"")
         timing.submenu = schedule
         let nodes = NSMenu()
         nodes.autoenablesItems = false
-        let labels = ["自动", "Login01", "Login02"]
+        let labels = [lang("自动", "Automatic"), "Login01", "Login02"]
         for (index,label) in labels.enumerated() {
             add(label,to:nodes,#selector(selectLoginNode(_:)),checked:state.loginNode == index)
             nodes.items.last!.tag = index
             nodes.items.last!.isEnabled = !state.cetus.polling
         }
-        menu.addItem(withTitle:"CETUS 登录节点",action:nil,keyEquivalent:"").submenu = nodes
+        menu.addItem(withTitle:lang("CETUS 登录节点", "CETUS Login Node"),action:nil,keyEquivalent:"").submenu = nodes
         menu.addItem(.separator())
-        menu.addItem(.sectionHeader(title:"外观"))
+        let languages = NSMenu()
+        for choice in LanguageChoice.allCases {
+            add(choice.title(lang),to:languages,#selector(chooseLanguage(_:)),checked:state.choice == choice)
+            languages.items.last?.representedObject = choice
+        }
+        menu.addItem(withTitle:lang("语言 / Language", "Language / 语言"),action:nil,keyEquivalent:"").submenu = languages
+        menu.addItem(.sectionHeader(title:lang("外观", "Appearance")))
         for mode in Look.allCases {
-            add(mode.rawValue,to:menu,#selector(choose(_:)),checked:mode == state.look)
+            add(mode.title(lang),to:menu,#selector(choose(_:)),checked:mode == state.look)
+            menu.items.last?.representedObject = mode
         }
         menu.addItem(.separator())
         let needsApproval = login.status == .requiresApproval
-        add(needsApproval ? "登录时启动（需系统允许）…" : "登录时启动",
+        add(needsApproval ? lang("登录时启动（需系统允许）…", "Launch at Login (Approval Required)…") : lang("登录时启动", "Launch at Login"),
             to:menu,#selector(toggleLogin),checked:login.status == .enabled)
         if !needsApproval && loginFailure != nil {
-            add("查看系统登录项…",to:menu,#selector(loginSettings))
+            add(lang("查看系统登录项…", "Open Login Items…"),to:menu,#selector(loginSettings))
         }
-        add("移回右上角",to:menu,#selector(home))
-        if panel.isVisible {add("隐藏面板",to:menu,#selector(hidePanel),key:"w")}
-        add("退出 HPC Monitor",to:menu,#selector(quitApp),key:"q")
+        add(lang("移回右上角", "Move to Top Right"),to:menu,#selector(home))
+        if panel.isVisible {add(lang("隐藏面板", "Hide Panel"),to:menu,#selector(hidePanel),key:"w")}
+        add(lang("退出 HPC Monitor", "Quit HPC Monitor"),to:menu,#selector(quitApp),key:"q")
         return menu
     }
 
-    func details(_ node:GPUNode) {
+    func nodeMenu(_ node:GPUNode) -> NSMenu {
         let snap = state.snapshot
         let node = ([snap.hpc]+snap.cetus).first(where: {$0.id == node.id}) ?? node
         let palette = Palette(isDark: panel.effectiveAppearance.bestMatch(from:[.darkAqua, .aqua]) == .darkAqua)
@@ -292,19 +318,23 @@ final class HostingFace: NSHostingView<Face> {
         }
         if age < 0 {
             let feed = node.isHPC ? state.hpc : state.cetus
-            info(age == -3 ? "节点不可用" : feed.reason ?? "正在查询调度器", "info.circle", NSColor(palette.stale))
+            info(age == -3 ? lang("节点不可用", "Node unavailable") : feed.reason(lang) ?? lang("正在查询调度器", "Checking scheduler"), "info.circle", NSColor(palette.stale))
         } else if age > 5 {
-            info("数据已过期，空闲数未知", "clock.badge.exclamationmark", NSColor(palette.stale))
+            info(lang("数据已过期，空闲数未知", "Data stale. Availability unknown."), "clock.badge.exclamationmark", NSColor(palette.stale))
         } else {
-            info("未分配　\(node.free) 张", "circle.fill", NSColor(palette.free))
-            info("我在用　\(node.mine) 张", "person.fill", NSColor(palette.mine))
-            info("其他人　\(node.others) 张", "circle.fill", NSColor(palette.otherBase))
+            info(lang("未分配　\(node.free) 张", "Free    \(node.free)"), "circle.fill", NSColor(palette.free))
+            info(lang("我在用　\(node.mine) 张", "Mine    \(node.mine)"), "person.fill", NSColor(palette.mine))
+            info(lang("其他人　\(node.others) 张", "Others    \(node.others)"), "circle.fill", NSColor(palette.otherBase))
         }
         menu.addItem(.separator())
         if age >= 0 {
-            menu.addItem(.sectionHeader(title:(node.isHPC ? "Slurm" : "PBS") + " · " + (age == 0 ? "刚刚更新" : "\(age) 分钟前更新")))
+            menu.addItem(.sectionHeader(title:(node.isHPC ? "Slurm" : "PBS") + " · " + lang.age(age)))
         }
-        add("立即刷新",to:menu,#selector(readNow))
+        add(lang("立即刷新", "Refresh Now"),to:menu,#selector(readNow))
+        return menu
+    }
+    func details(_ node:GPUNode) {
+        let menu = nodeMenu(node)
         let whereClick = NSEvent.mouseLocation
         DispatchQueue.main.async {menu.popUp(positioning:nil,at:whereClick,in:nil)}
     }

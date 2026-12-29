@@ -9,7 +9,7 @@
 
 ![Light and dark desktop panels showing zero free GPUs on HPC and three on CETUS, including a pair on the first node](Docs/preview-en.png)
 
-<p align="center"><sub>Sample data · Labels translated for this preview · The app currently uses Chinese</sub></p>
+<p align="center"><sub>Light and dark modes · Sample data</sub></p>
 
 > [!IMPORTANT]
 > **[HPC Access](https://github.com/DELONG-L/HPC-Access) is required.** [Set up your own SSH profile](Docs/Connections.md) on this Mac first. The group shares connection routes. Each member needs their own account and keys.
@@ -42,7 +42,9 @@ Hover over a node for a summary or click for details. A single allocation appear
 
 ## Desktop controls
 
-Use the H icon in the macOS menu bar or the panel’s **菜单** button to refresh, change the interval, pause polling or switch appearance. To start at login, move the app to its permanent location before enabling **登录时启动**.
+**Language** defaults to **Follow System**. Open the H icon in the macOS menu bar or the panel’s **Menu** button, then choose **Language / 语言 → English** or **简体中文**. The change is immediate and persists across launches. Follow System uses the first supported language in your macOS preferences and falls back to English.
+
+The same menu lets you refresh, change the interval, pause polling or switch appearance. To start at login, move the app to its permanent location before enabling **Launch at Login**.
 
 If a cluster stops updating, open the [connection guide](Docs/Connections.md) and check the status shown in the menu. For a [bug report](https://github.com/DELONG-L/HPC-Monitor/issues/new/choose), share the version, route type and status message. Keep SSH files, job details and terminal logs private.
 
